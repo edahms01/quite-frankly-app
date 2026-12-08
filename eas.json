@@ -36,7 +36,10 @@
     "production": {
       "ios": {
         "ascAppId": "6844446104",
-        "appleTeamId": "4BG48V6P5M"
+        "appleTeamId": "4BG48V6P5M",
+        "ascApiKeyPath": "/Users/edahms/.appstoreconnect/private_keys/AuthKey_LFAK56X5VQ.p8",
+        "ascApiKeyId": "LFAK56X5VQ",
+        "ascApiKeyIssuerId": "8032d8e9-3b7c-404b-b1d6-2c15e7a5cf71"
       }
     }
   }
