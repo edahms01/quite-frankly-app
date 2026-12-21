@@ -34,11 +34,11 @@ import {
   selectPushPosts,
 } from './lib/substack.js';
 
-// Every 6 hours. Netlify reads `config.schedule` statically, so the literal
+// Hourly. Netlify reads `config.schedule` statically, so the literal
 // below must stay a literal; this named constant sits next to it and a test
 // asserts the two match.
-export const POLL_SCHEDULE = '0 */6 * * *';
-export const config = { schedule: '0 */6 * * *' };
+export const POLL_SCHEDULE = '0 * * * *';
+export const config = { schedule: '0 * * * *' };
 
 const SCHEDULED_FUNCTION_TIME_LIMIT_MS = 30_000;
 // Same 22s guard as poll-blog.js: posts not started in time are left for the
@@ -56,13 +56,17 @@ export async function runPollSubstack({
   sendPushFn = sendExpoPushBatch,
   now = Date.now,
   dryRun = false,
+  // Seams for scripts/backfill-substack.mjs.
+  fetchArchiveFn = fetchArchive,
+  timeGuardMs = POLLER_TIME_GUARD_MS,
+  notify = true,
 } = {}) {
   const startedAt = now();
 
   let feedXml;
   let archive;
   try {
-    [feedXml, archive] = await Promise.all([fetchFeedXml(fetchConfig), fetchArchive(fetchConfig)]);
+    [feedXml, archive] = await Promise.all([fetchFeedXml(fetchConfig), fetchArchiveFn(fetchConfig)]);
   } catch (err) {
     console.error('[poll-substack] Feed or archive fetch failed -- aborting, nothing written:', err.message);
     throw err;
@@ -89,7 +93,7 @@ export async function runPollSubstack({
   const deferred = [];
   const bodyFailures = [];
   for (const item of changed) {
-    if (now() - startedAt >= POLLER_TIME_GUARD_MS) {
+    if (now() - startedAt >= timeGuardMs) {
       deferred.push(item.record.id);
       continue;
     }
@@ -124,7 +128,7 @@ export async function runPollSubstack({
   const newPosts = written.filter(({ plan }) => plan.isNew).map(({ record }) => record);
   const toPush = selectPushPosts(newPosts, { isSeed, now: now() });
   let pushed = 0;
-  if (!dryRun && toPush.length > 0) {
+  if (!dryRun && notify && toPush.length > 0) {
     try {
       const tokens = await getTokensFn('substack');
       for (const post of toPush) {

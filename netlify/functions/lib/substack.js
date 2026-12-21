@@ -5,8 +5,10 @@
 // a deployed Netlify function -- no Cloudflare challenge, 200 for any UA):
 //   - /feed  RSS 2.0, full body of free posts in <content:encoded>. Short
 //     window (one item today). Feed `guid` is the post URL, NOT the archive id.
-//   - /api/v1/archive?sort=new&limit=50  JSON, the authority for `audience`
-//     (everyone / only_paid / founding), numeric `id`, subtitle, cover image.
+//   - /api/v1/archive?sort=new&limit=5  JSON { posts, nextCursor }, the
+//     authority for `audience` (everyone / only_paid / founding), numeric `id`,
+//     subtitle, cover image. Substack rejects large limits (50 -> HTTP 400 as
+//     of 2026-12; 25 worked). Older pages are reached with &cursor=, not offset.
 // They join on slug: the segment after `/p/` in the feed `link` equals the
 // archive `slug`.
 //
@@ -26,7 +28,16 @@ import { computeReadMinutes } from './squarespaceBlog.js';
 
 export const SUBSTACK_BASE_URL = 'https://quitefranklyofficial.substack.com';
 export const SUBSTACK_FEED_URL = `${SUBSTACK_BASE_URL}/feed`;
-export const SUBSTACK_ARCHIVE_URL = `${SUBSTACK_BASE_URL}/api/v1/archive?sort=new&limit=50`;
+// The poller only needs the newest few; older gaps are filled by
+// scripts/backfill-substack.mjs.
+export const SUBSTACK_ARCHIVE_LIMIT = 5;
+
+function archiveUrl({ limit = SUBSTACK_ARCHIVE_LIMIT, cursor } = {}) {
+  const page = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
+  return `${SUBSTACK_BASE_URL}/api/v1/archive?sort=new&limit=${limit}${page}`;
+}
+
+export const SUBSTACK_ARCHIVE_URL = archiveUrl();
 export const SUBSTACK_USER_AGENT = 'QuiteFranklyApp/1.0 (+https://quitefrankly.tv; feed reader)';
 
 // Metadata list (one key, newest first, merged by id so posts that fall out
@@ -58,11 +69,14 @@ export function fetchFeedXml(config = {}) {
   return fetchText(SUBSTACK_FEED_URL, 'application/rss+xml, application/xml', config);
 }
 
+export async function fetchArchivePage(config = {}, options = {}) {
+  const parsed = JSON.parse(await fetchText(archiveUrl(options), 'application/json', config));
+  if (!Array.isArray(parsed?.posts)) throw new Error('Substack archive response had no posts array');
+  return { posts: parsed.posts, nextCursor: parsed.nextCursor ?? null };
+}
+
 export async function fetchArchive(config = {}) {
-  const text = await fetchText(SUBSTACK_ARCHIVE_URL, 'application/json', config);
-  const parsed = JSON.parse(text);
-  if (!Array.isArray(parsed)) throw new Error('Substack archive response was not an array');
-  return parsed;
+  return (await fetchArchivePage(config)).posts;
 }
 
 // ---- parse ----
@@ -249,7 +263,11 @@ export function joinFeedAndArchive(feedItems, archiveEntries) {
     records.push(record);
   }
 
-  const skippedFeedOnly = feedItems.filter((f) => f.slug && !archiveSlugs.has(f.slug));
+  // The feed reaches further back than the archive page. Items older than the
+  // page are expected to be absent, so only report ones that should be in it.
+  const dates = records.map((r) => r.publishedAt).filter(Boolean).sort();
+  const oldest = dates[0] ?? '';
+  const skippedFeedOnly = feedItems.filter((f) => f.slug && !archiveSlugs.has(f.slug) && !(f.publishedAt && f.publishedAt < oldest));
   return { records, skippedFeedOnly };
 }
 
