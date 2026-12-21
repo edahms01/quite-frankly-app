@@ -1,22 +1,16 @@
-// Fails when the app's Substack list is missing recent posts, so a broken
-// poller gets noticed. Run daily by .github/workflows/substack-freshness.yml.
-// No dependencies, so the workflow needs no install step.
-import { findMissingPosts } from './lib/substackFreshness.mjs';
+// Fails when the Substack poller has stopped working, so it gets noticed. Run
+// daily by .github/workflows/substack-freshness.yml. Asks only our own site:
+// Substack answers GitHub's runners with 403. No dependencies, so the workflow
+// needs no install step.
+import { pollerProblem } from './lib/substackFreshness.mjs';
 
-const ARCHIVE_URL = 'https://quitefranklyofficial.substack.com/api/v1/archive?sort=new&limit=5';
-const APP_URL = 'https://quite-frankly-app.netlify.app/.netlify/functions/get-substack-posts';
+const STATUS_URL = 'https://quite-frankly-app.netlify.app/.netlify/functions/get-substack-posts?status';
 
-async function getJSON(url) {
-  const res = await fetch(url, { headers: { 'User-Agent': 'QuiteFranklyApp/1.0 (freshness check)' } });
-  if (!res.ok) throw new Error(`${url} -> ${res.status}`);
-  return res.json();
-}
-
-const [archive, app] = await Promise.all([getJSON(ARCHIVE_URL), getJSON(APP_URL)]);
-const missing = findMissingPosts(archive.posts, app.posts, { now: Date.now() });
-if (missing.length > 0) {
-  console.error(`App is missing ${missing.length} Substack post(s):`);
-  for (const p of missing) console.error(`  ${p.post_date}  ${p.title}`);
+const res = await fetch(STATUS_URL);
+if (!res.ok) throw new Error(`${STATUS_URL} -> ${res.status}`);
+const problem = pollerProblem(await res.json(), { now: Date.now() });
+if (problem) {
+  console.error(`${problem} Check the poll-substack function logs in Netlify.`);
   process.exit(1);
 }
-console.log('App has all recent Substack posts.');
+console.log('Substack poller is healthy.');
