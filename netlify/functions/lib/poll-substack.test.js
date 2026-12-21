@@ -35,7 +35,7 @@ function fetcher({ feed = FEED_XML, archive = ARCHIVE, feedStatus = 200, archive
   return {
     fetchImpl: async (url) => {
       if (url === SUBSTACK_FEED_URL) return new Response(feedStatus === 200 ? feed : 'nope', { status: feedStatus });
-      if (url === SUBSTACK_ARCHIVE_URL) return new Response(archiveStatus === 200 ? JSON.stringify(archive) : 'nope', { status: archiveStatus });
+      if (url === SUBSTACK_ARCHIVE_URL) return new Response(archiveStatus === 200 ? JSON.stringify({ posts: archive, nextCursor: null }) : 'nope', { status: archiveStatus });
       throw new Error(`unexpected url ${url}`);
     },
     sleepFn: async () => {},
@@ -57,8 +57,8 @@ const extra = (id, slug, hoursBeforeNow, audience = 'everyone') => ({
   post_date: new Date(NOW_RECENT - hoursBeforeNow * HOUR).toISOString(), audience, subtitle: `blurb ${slug}`,
 });
 
-test('POLL_SCHEDULE is every 6 hours and matches the literal Netlify reads', () => {
-  assert.equal(POLL_SCHEDULE, '0 */6 * * *');
+test('POLL_SCHEDULE is hourly and matches the literal Netlify reads', () => {
+  assert.equal(POLL_SCHEDULE, '0 * * * *');
   assert.equal(config.schedule, POLL_SCHEDULE);
 });
 
@@ -268,5 +268,15 @@ test('later poll after a long gap: the real post is not re-pushed', async () => 
   const p = push();
   await runPollSubstack({ fetchConfig: fetcher(), ...mem, ...p, now: () => NOW_RECENT });
   await runPollSubstack({ fetchConfig: fetcher(), ...mem, ...p, now: () => NOW_LATER });
+  assert.equal(p.calls.sends.length, 0);
+});
+
+test('notify: false stores new recent posts without any push or token read', async () => {
+  const mem = memory();
+  const p = push();
+  await runPollSubstack({ fetchConfig: fetcher(), ...mem, ...p, now: () => NOW_RECENT });
+  const result = await runPollSubstack({ fetchConfig: fetcher({ archive: [extra(930, 'quiet', 1), REAL] }), ...mem, ...p, now: () => NOW_RECENT, notify: false });
+  assert.equal(result.written, 1);
+  assert.equal(p.calls.tokens.length, 0);
   assert.equal(p.calls.sends.length, 0);
 });

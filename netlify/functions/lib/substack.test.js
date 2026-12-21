@@ -6,19 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  parseFeed,
-  joinFeedAndArchive,
-  cleanSubstackHtml,
-  resolveAuthor,
-  isPaidAudience,
-  slugFromUrl,
-  planPost,
-  toListEntry,
-  mergeById,
-  selectPushPosts,
-  AUTHOR_FALLBACK,
-} from './substack.js';
+import { parseFeed, joinFeedAndArchive, cleanSubstackHtml, resolveAuthor, isPaidAudience, slugFromUrl, planPost, toListEntry, mergeById, selectPushPosts, AUTHOR_FALLBACK, fetchArchive, fetchArchivePage, SUBSTACK_ARCHIVE_URL } from './substack.js';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '__fixtures__');
 const FEED_XML = readFileSync(join(dir, 'substack-feed.xml'), 'utf8');
@@ -283,4 +271,35 @@ test('selectPushPosts: capped at 3 (newest kept), sent oldest-first', () => {
 test('selectPushPosts: bad dates and no posts are ignored', () => {
   assert.deepEqual(selectPushPosts([{ id: 'x', publishedAt: '' }], { isSeed: false, now: NOW }), []);
   assert.deepEqual(selectPushPosts([], { isSeed: false, now: NOW }), []);
+});
+
+test('archive request asks for the 5 newest (Substack rejects large limits)', () => {
+  assert.match(SUBSTACK_ARCHIVE_URL, /[?&]limit=5$/);
+});
+
+test('fetchArchive unwraps the { posts, nextCursor } response', async () => {
+  const fetchImpl = async () => new Response(JSON.stringify({ posts: ARCHIVE, nextCursor: 'abc' }));
+  assert.deepEqual(await fetchArchive({ fetchImpl }), ARCHIVE);
+});
+
+test('fetchArchivePage passes limit and cursor, returns nextCursor', async () => {
+  const urls = [];
+  const fetchImpl = async (url) => { urls.push(url); return new Response(JSON.stringify({ posts: [], nextCursor: 'n2' })); };
+  const page = await fetchArchivePage({ fetchImpl }, { limit: 25, cursor: 'a=b' });
+  assert.equal(page.nextCursor, 'n2');
+  assert.match(urls[0], /limit=25&cursor=a%3Db$/);
+});
+
+test('fetchArchive rejects a response without a posts array', async () => {
+  const fetchImpl = async () => new Response(JSON.stringify({ errors: [] }));
+  await assert.rejects(fetchArchive({ fetchImpl }), /posts/);
+});
+
+test('feed items older than the archive window are not reported as skipped', () => {
+  const feed = [
+    { slug: 'newer-unlisted', publishedAt: '2026-10-28T00:00:00.000Z' },
+    { slug: 'long-ago', publishedAt: '2026-09-01T00:00:00.000Z' },
+  ];
+  const { skippedFeedOnly } = joinFeedAndArchive(feed, ARCHIVE);
+  assert.deepEqual(skippedFeedOnly.map((f) => f.slug), ['newer-unlisted']);
 });

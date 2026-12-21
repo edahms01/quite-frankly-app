@@ -116,7 +116,7 @@ Everything that could lead to a payment, donation or membership page was removed
 | YouTube videos | Free RSS feed (`/feeds/videos.xml?channel_id=...`, caps at 15) + YouTube Data API for new-video classification | API key for Data API only |
 | Live status | Twitch EventSub (`stream.online`/`stream.offline`) → `twitch-webhook.js` — sole live-status source since PR #2 (`twitch-live-status`); YouTube-based live polling was removed | Twitch app access token + webhook secret |
 | Podcast episodes | SoundCloud RSS, no native pagination — backend caches it, app paginates against the cache | None to read |
-| Substack posts (Writing > Substack) | Public RSS `/feed` + JSON `/api/v1/archive` of `quitefranklyofficial.substack.com`, polled every 6 h by `poll-substack.js` into Netlify Blobs (`substack-posts`, `substack-bodies`); no Sheet tab | None |
+| Substack posts (Writing > Substack) | Public RSS `/feed` + JSON `/api/v1/archive` of `quitefranklyofficial.substack.com`, polled hourly (newest 5) by `poll-substack.js` into Netlify Blobs (`substack-posts`, `substack-bodies`); no Sheet tab | None |
 | Shop & Affiliates | Google Sheet tab, published-to-web as CSV | None — public CSV fetch |
 | Bug Reports, `youtube rss`, `audio history` | Google Sheets API v4, write-only from backend | Service account (JSON key held server-side only, Netlify env var) |
 | Show schedule | Frank's real calendar — **source not yet confirmed**, get from Frank before building Calendar's real data layer |
