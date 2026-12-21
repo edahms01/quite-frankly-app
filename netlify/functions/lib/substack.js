@@ -45,6 +45,8 @@ export const SUBSTACK_USER_AGENT = 'QuiteFranklyApp/1.0 (+https://quitefrankly.t
 export const SUBSTACK_POSTS_STORE = 'substack-posts';
 export const SUBSTACK_POSTS_KEY = 'posts';
 export const SUBSTACK_BODIES_STORE = 'substack-bodies';
+// { lastSuccessAt } under SUBSTACK_POSTS_STORE; read by the freshness check.
+export const SUBSTACK_STATUS_KEY = 'status';
 
 export const AUTHOR_FALLBACK = 'Quite Frankly';
 

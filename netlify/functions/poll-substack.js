@@ -24,6 +24,7 @@ import {
   SUBSTACK_POSTS_STORE,
   SUBSTACK_POSTS_KEY,
   SUBSTACK_BODIES_STORE,
+  SUBSTACK_STATUS_KEY,
   fetchFeedXml,
   fetchArchive,
   parseFeed,
@@ -161,9 +162,23 @@ export async function runPollSubstack({
   };
 }
 
+// Runs a poll and notes when it last fully worked, so a silent breakage is
+// visible from outside (scripts/check-substack-freshness.mjs).
+export async function pollAndRecord({ runFn = runPollSubstack, setJSONFn = setJSON, now = Date.now } = {}) {
+  const result = await runFn();
+  if (result.bodyFailures === 0) {
+    try {
+      await setJSONFn(SUBSTACK_POSTS_STORE, SUBSTACK_STATUS_KEY, { lastSuccessAt: new Date(now()).toISOString() });
+    } catch (err) {
+      console.error('[poll-substack] Could not record the run status:', err.message);
+    }
+  }
+  return result;
+}
+
 export default async () => {
   try {
-    const result = await runPollSubstack();
+    const result = await pollAndRecord();
     return new Response(JSON.stringify({ ok: true, ...result }), {
       headers: { 'Content-Type': 'application/json' },
     });

@@ -6,8 +6,9 @@
 //     Paid -> 403 (the body blob is never even read), unknown id -> 404,
 //     free post with no stored body (outside the feed window) -> 404, missing
 //     id param -> 400. The app treats any non-200 as "open on Substack".
+//   - GET ?status -> { lastSuccessAt } of the poller (ISO string or null).
 import { getJSON } from './lib/blobs.js';
-import { SUBSTACK_POSTS_STORE, SUBSTACK_POSTS_KEY, SUBSTACK_BODIES_STORE } from './lib/substack.js';
+import { SUBSTACK_POSTS_STORE, SUBSTACK_POSTS_KEY, SUBSTACK_BODIES_STORE, SUBSTACK_STATUS_KEY } from './lib/substack.js';
 
 function publicPost(entry) {
   const post = { ...entry };
@@ -41,6 +42,11 @@ export async function getSubstackPostById(id, { getJSONFn = getJSON } = {}) {
   return { status: 200, body: { id, bodyHtml: blob.bodyHtml, readMinutes: blob.readMinutes ?? entry.readMinutes ?? null } };
 }
 
+export async function getPollStatus({ getJSONFn = getJSON } = {}) {
+  const status = await getJSONFn(SUBSTACK_POSTS_STORE, SUBSTACK_STATUS_KEY, null);
+  return { lastSuccessAt: status?.lastSuccessAt ?? null };
+}
+
 function jsonResponse(status, body) {
   return new Response(JSON.stringify(body), {
     status,
@@ -50,6 +56,7 @@ function jsonResponse(status, body) {
 
 export default async (req) => {
   const url = new URL(req.url);
+  if (url.searchParams.has('status')) return jsonResponse(200, await getPollStatus());
   if (url.searchParams.has('id')) {
     const { status, body } = await getSubstackPostById(url.searchParams.get('id'));
     return jsonResponse(status, body);
