@@ -9,5 +9,5 @@ test('the Newsletter tab says "(Archives)" on a second, smaller line', () => {
   assert.match(read('../screens/home/Writing.js'), /\{ key: 'newsletter', label: 'Newsletter', sublabel: '\(Archives\)' \}/);
   const control = read('../components/SegmentedControl.js');
   assert.match(control, /option\.sublabel \?/);
-  assert.match(control, /sublabel: \{ fontSize: fontSize\.xs \}/);
+  assert.match(control, /sublabel: \{ fontSize: fontSize\.xs - 2 \}/);
 });

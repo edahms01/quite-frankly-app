@@ -42,5 +42,5 @@ const styles = StyleSheet.create({
   pillActive: segButtonSelected,
   label: segText,
   labelActive: segTextSelected,
-  sublabel: { fontSize: fontSize.xs },
+  sublabel: { fontSize: fontSize.xs - 2 },
 });
