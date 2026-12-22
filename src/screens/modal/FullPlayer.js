@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
-import { ChevronDown, CirclePlay, Pause } from 'lucide-react-native';
+import { ChevronDown, CirclePlay, Pause, RotateCcw, RotateCw } from 'lucide-react-native';
 import { colors, fontFamily, fontSize, radius, spacing } from '../../theme';
-import { title as titlePreset } from '../../design/qf-presets';
+import { pill, pillText, title as titlePreset } from '../../design/qf-presets';
 import { useAudioPlayer } from '../../context/AudioPlayerContext';
 import { formatTime } from '../../utils/formatTime';
 import { sanitizeDescription } from '../../lib/sanitizeDescription';
+import { SKIP_SECONDS } from '../../lib/podcastPlayback';
 
 // Hand-rolled tap/drag scrubber on react-native-gesture-handler (already a
 // dependency) rather than pulling in @react-native-community/slider as a
@@ -58,9 +60,21 @@ function Scrubber({ position, duration, seekTo }) {
   );
 }
 
+function SkipButton({ Icon, label, onPress }) {
+  return (
+    <TouchableOpacity style={styles.skipButton} onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
+      <Icon color={colors.inkPrimary} size={40} strokeWidth={1.5} />
+      <Text style={styles.skipText}>{SKIP_SECONDS}</Text>
+    </TouchableOpacity>
+  );
+}
+
 export default function FullPlayer({ navigation }) {
-  const { currentTrack, playbackState, position, duration, togglePlayPause, seekTo } =
+  const { currentTrack, playbackState, position, duration, togglePlayPause, seekTo, skipBy, speed, cycleSpeed } =
     useAudioPlayer();
+  // Android draws this modal under the status bar; on iOS it is a sheet that already starts below it.
+  const insets = useSafeAreaInsets();
+  const statusBarSpace = Platform.OS === 'android' ? insets.top : 0;
 
   useEffect(() => {
     // Only reachable via tapping MiniPlayer, which only shows once a track
@@ -77,7 +91,7 @@ export default function FullPlayer({ navigation }) {
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
+      <View style={[styles.header, { marginTop: statusBarSpace }]}>
         <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={12}>
           <ChevronDown color={colors.inkPrimary} size={26} />
         </TouchableOpacity>
@@ -96,12 +110,25 @@ export default function FullPlayer({ navigation }) {
 
       <Scrubber position={position} duration={duration} seekTo={seekTo} />
 
-      <TouchableOpacity style={styles.playButton} onPress={togglePlayPause}>
-        {isPlaying ? (
-          <Pause color={colors.surfaceGround} size={28} />
-        ) : (
-          <CirclePlay color={colors.surfaceGround} size={28} />
-        )}
+      <View style={styles.controls}>
+        <SkipButton Icon={RotateCcw} label={`Back ${SKIP_SECONDS} seconds`} onPress={() => skipBy(-SKIP_SECONDS)} />
+        <TouchableOpacity style={styles.playButton} onPress={togglePlayPause}>
+          {isPlaying ? (
+            <Pause color={colors.surfaceGround} size={28} />
+          ) : (
+            <CirclePlay color={colors.surfaceGround} size={28} />
+          )}
+        </TouchableOpacity>
+        <SkipButton Icon={RotateCw} label={`Forward ${SKIP_SECONDS} seconds`} onPress={() => skipBy(SKIP_SECONDS)} />
+      </View>
+
+      <TouchableOpacity
+        style={styles.speedButton}
+        onPress={cycleSpeed}
+        accessibilityRole="button"
+        accessibilityLabel={`Playback speed ${speed}x`}
+      >
+        <Text style={styles.speedText}>{speed}x</Text>
       </TouchableOpacity>
     </View>
   );
@@ -175,14 +202,37 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.regular,
     fontSize: fontSize.sm,
   },
-  playButton: {
+  controls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xl,
+    marginTop: spacing.lg,
+  },
+  skipButton: {
+    width: 56,
+    height: 56,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  skipText: {
+    position: 'absolute',
+    color: colors.inkPrimary,
+    fontFamily: fontFamily.semiBold,
+    fontSize: fontSize.sm,
+  },
+  speedButton: {
+    ...pill,
     alignSelf: 'center',
+    marginTop: spacing.lg,
+  },
+  speedText: pillText,
+  playButton: {
     width: 64,
     height: 64,
     borderRadius: 32,
     backgroundColor: colors.accentGold,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: spacing.lg,
   },
 });

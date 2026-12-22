@@ -4,9 +4,15 @@ import {
   useAudioPlayer as useExpoAudioPlayer,
   useAudioPlayerStatus,
 } from 'expo-audio';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { lockScreenMetadata } from '../lib/lockScreenArtwork';
 import { upgradeToHttps } from '../lib/mediaUrl';
+import { nextSpeed, parsePositions, parseSpeed, rememberPosition, skipTarget } from '../lib/podcastPlayback';
 import { loadLockScreenArtwork } from '../lib/lockScreenArtworkNative';
+
+const SPEED_KEY = 'qf_podcast_speed';
+const POSITIONS_KEY = 'qf_podcast_positions';
+const SAVE_EVERY_SECONDS = 5;
 
 const AudioPlayerContext = createContext({
   currentTrack: null,
@@ -19,6 +25,9 @@ const AudioPlayerContext = createContext({
   pause: () => {},
   togglePlayPause: () => {},
   seekTo: () => {},
+  skipBy: () => {},
+  speed: 1,
+  cycleSpeed: () => {},
   setVideoActive: () => {},
 });
 
@@ -52,6 +61,56 @@ export function AudioPlayerProvider({ children }) {
     });
   }, []);
 
+  // Speed and per-episode positions live on this phone only. Storage is a nicety: a failed read or write is ignored.
+  const [speed, setSpeed] = useState(1);
+  const speedRef = useRef(speed);
+  const positionsRef = useRef({});
+  const trackRef = useRef(null);
+  const resumeAtRef = useRef(null); // seconds to jump to once the new episode has loaded
+  const lastSavedRef = useRef(0);
+
+  useEffect(() => {
+    AsyncStorage.getItem(SPEED_KEY)
+      .then((text) => {
+        speedRef.current = parseSpeed(text);
+        setSpeed(speedRef.current);
+      })
+      .catch(() => {});
+    AsyncStorage.getItem(POSITIONS_KEY)
+      .then((text) => {
+        positionsRef.current = { ...parsePositions(text), ...positionsRef.current };
+      })
+      .catch(() => {});
+  }, []);
+
+  // Reads the native player, not `status`: right after a track change `status` can still describe the old one.
+  const savePosition = useCallback(
+    (position = player.currentTime) => {
+      const guid = trackRef.current?.guid;
+      if (!guid || resumeAtRef.current !== null || !player.isLoaded) return;
+      lastSavedRef.current = position;
+      const next = rememberPosition(positionsRef.current, guid, position, player.duration);
+      if (next === positionsRef.current) return;
+      positionsRef.current = next;
+      AsyncStorage.setItem(POSITIONS_KEY, JSON.stringify(next)).catch(() => {});
+    },
+    [player]
+  );
+
+  useEffect(() => {
+    if (!trackRef.current) return;
+    if (resumeAtRef.current !== null) {
+      if (player.isLoaded && player.duration > 0) {
+        lastSavedRef.current = resumeAtRef.current;
+        player.seekTo(resumeAtRef.current);
+        resumeAtRef.current = null;
+      }
+      return;
+    }
+    if (status.didJustFinish) savePosition(player.duration);
+    else if (!status.playing || Math.abs(player.currentTime - lastSavedRef.current) >= SAVE_EVERY_SECONDS) savePosition();
+  }, [status, player, savePosition]);
+
   const play = useCallback(
     (episode) => {
       if (!episode?.audioUrl) return;
@@ -62,7 +121,12 @@ export function AudioPlayerProvider({ children }) {
       }
       // Single track at a time — replace() swaps the loaded source outright, no queue.
       // https only: release builds block the cleartext hop in the tracker-wrapped feed URLs (see src/lib/mediaUrl.js)
+      savePosition(); // where the outgoing episode got to
+      resumeAtRef.current = positionsRef.current[episode.guid] ?? null;
+      lastSavedRef.current = 0;
+      trackRef.current = episode;
       player.replace({ uri: upgradeToHttps(episode.audioUrl) });
+      player.setPlaybackRate(speedRef.current);
       setCurrentTrack(episode);
       // Android kills background audio after ~3 min without this — must be
       // called for every new track, not just once at app start.
@@ -71,14 +135,14 @@ export function AudioPlayerProvider({ children }) {
         player.setActiveForLockScreen(
           true,
           lockScreenMetadata({ title: episode.title, artworkUri: artworkUriRef.current }),
-          { isLiveStream: false }
+          { isLiveStream: false, showSeekForward: true, showSeekBackward: true }
         );
       } catch (err) {
         console.warn('setActiveForLockScreen failed', err);
       }
       player.play();
     },
-    [currentTrack, player]
+    [currentTrack, player, savePosition]
   );
 
   const pause = useCallback(() => {
@@ -118,10 +182,24 @@ export function AudioPlayerProvider({ children }) {
 
   const seekTo = useCallback(
     (seconds) => {
+      resumeAtRef.current = null; // a manual seek wins over resuming
       player.seekTo(seconds);
     },
     [player]
   );
+
+  const skipBy = useCallback(
+    (delta) => seekTo(skipTarget(player.currentTime, player.duration, delta)),
+    [player, seekTo]
+  );
+
+  const cycleSpeed = useCallback(() => {
+    const next = nextSpeed(speedRef.current);
+    speedRef.current = next;
+    setSpeed(next);
+    player.setPlaybackRate(next);
+    AsyncStorage.setItem(SPEED_KEY, String(next)).catch(() => {});
+  }, [player]);
 
   const playbackState = !currentTrack
     ? 'idle'
@@ -144,6 +222,9 @@ export function AudioPlayerProvider({ children }) {
     pause,
     togglePlayPause,
     seekTo,
+    skipBy,
+    speed,
+    cycleSpeed,
     setVideoActive,
   };
 
