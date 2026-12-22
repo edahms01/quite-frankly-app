@@ -114,7 +114,7 @@ Everything that could lead to a payment, donation or membership page was removed
 | Source | Mechanism | Auth |
 |---|---|---|
 | YouTube videos | Free RSS feed (`/feeds/videos.xml?channel_id=...`, caps at 15) + YouTube Data API for new-video classification | API key for Data API only |
-| Home "Most Recent" | One rule, in `netlify/functions/lib/youtube.js` `pickMostRecent`: on-air stream, else a stream starting within 30 min, else newest video. The app only displays the answer (`get-youtube-feed` returns card and `isLive` together, polled every 3 min in the foreground) | none |
+| Home "Most Recent" | One rule, in `netlify/functions/lib/youtube.js` `pickMostRecent`: on-air stream, else a stream starting within 90 min (`UPCOMING_WINDOW_MS`; the header countdown shows for the same window), else newest video. The app only displays the answer (`get-youtube-feed` returns card and `isLive` together, polled every 3 min in the foreground) | none |
 | Live status | On air = Twitch EventSub (`stream.online`/`stream.offline`, `twitch-webhook.js`) **or** YouTube's `videos.list` check in `lib/broadcasts.js` (every 5 min via `poll-youtube.js`, and on each Twitch event). Twitch is instant; live push alerts are Twitch-only | Twitch app access token + webhook secret; `YOUTUBE_LIVE_STATUS_API_KEY` |
 | Podcast episodes | SoundCloud RSS, no native pagination — backend caches it, app paginates against the cache | None to read |
 | Substack posts (Writing > Substack) | Public RSS `/feed` + JSON `/api/v1/archive` of `quitefranklyofficial.substack.com`, polled hourly (newest 5) by `poll-substack.js` into Netlify Blobs (`substack-posts`, `substack-bodies`); no Sheet tab | None |

@@ -188,13 +188,16 @@ test('buildFeedCache: same shape whether the item came from RSS or the archive',
   assert.deepEqual(buildFeedCache(null, archive, 'now'), { mostRecent: null, updatedAt: 'now' });
 });
 
-test('upcoming takeover starts 30 minutes before the scheduled time, not earlier', () => {
+test('upcoming takeover starts 90 minutes before the scheduled time, not earlier', () => {
   const items = [{ id: 'clip' }, { id: 'pre' }];
-  const archive = [
-    { id: 'clip', contentType: 'video' },
-    { id: 'pre', contentType: 'upcoming', scheduledStartTime: '2026-09-28T12:31:00Z' },
-  ];
-  assert.equal(pickMostRecent({ items, archive, now: NOW }).id, 'clip');
+  const picked = (scheduledStartTime) => pickMostRecent({
+    items,
+    archive: [{ id: 'clip', contentType: 'video' }, { id: 'pre', contentType: 'upcoming', scheduledStartTime }],
+    now: NOW,
+  }).id;
+  assert.equal(new Date(NOW).toISOString(), '2026-09-28T12:00:00.000Z');
+  assert.equal(picked('2026-09-28T13:29:00Z'), 'pre');
+  assert.equal(picked('2026-09-28T13:31:00Z'), 'clip');
 });
 
 test('a placeholder that never aired stops holding the slot 2h after its start time', () => {
