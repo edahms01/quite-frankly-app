@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import { ChevronDown, CirclePlay, Pause, RotateCcw, RotateCw } from 'lucide-react-native';
 import { colors, fontFamily, fontSize, radius, spacing } from '../../theme';
@@ -71,6 +72,9 @@ function SkipButton({ Icon, label, onPress }) {
 export default function FullPlayer({ navigation }) {
   const { currentTrack, playbackState, position, duration, togglePlayPause, seekTo, skipBy, speed, cycleSpeed } =
     useAudioPlayer();
+  // Android draws this modal under the status bar; on iOS it is a sheet that already starts below it.
+  const insets = useSafeAreaInsets();
+  const statusBarSpace = Platform.OS === 'android' ? insets.top : 0;
 
   useEffect(() => {
     // Only reachable via tapping MiniPlayer, which only shows once a track
@@ -87,7 +91,7 @@ export default function FullPlayer({ navigation }) {
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
+      <View style={[styles.header, { marginTop: statusBarSpace }]}>
         <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={12}>
           <ChevronDown color={colors.inkPrimary} size={26} />
         </TouchableOpacity>
