@@ -114,7 +114,7 @@ export default function VideoPlayer({ navigation, route }) {
         <View onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}>
           <BackHeader
             navigation={navigation}
-            titleElement={<Wordmark width={190} />}
+            titleElement={<Wordmark width={190} style={{ maxWidth: '100%' }} />}
           />
         </View>
 
