@@ -21,7 +21,7 @@ export default function VideoThumbnailOverlay({ thumbnailUrl }) {
 
 const styles = StyleSheet.create({
   container: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     // Explicit percentage sizing, not just inset:0 — the latter alone left
     // this collapse to fit only its non-absolute child (playButton) here,
     // shrinking the absolutely-positioned Image along with it.

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, spacing } from '../../theme';
 import BackHeader from '../../components/BackHeader';
 import DestinationCard from '../../components/DestinationCard';
@@ -11,21 +12,19 @@ import { MINI_PLAYER_HEIGHT } from '../../components/MiniPlayer';
 
 // Standalone Games screen (Home slot 9): the grid itself *is* the picker
 // (no GameTray here — that's for interrupting a video page), so tapping a
-// tile sets activeGame directly. `body` is flex: 1 below BackHeader, so its
-// own onLayout gives the exact remaining on-screen area (already excluding
-// both the header above and the bottom tab bar below, which this stack
-// screen renders underneath per MainTabNavigator — no windowHeight minus a
-// guessed/measured header-height arithmetic needed, and no risk of the
-// window's drag bounds reaching down under the tab bar, though MiniPlayer's
-// height still has to be subtracted separately since it overlays outside
-// the navigator). No avoidRect (there's no video on this screen). `hidden`
-// is driven by focus only (isFocused) — this screen has no fullscreen/
-// orientation concept, but a Snake tick left running while blurred (e.g.
-// switching tabs) is the same bug VideoPlayer.js has, so it needs the same
-// useIsFocused fix.
+// tile sets activeGame directly. There is no video here, so no avoidRect and
+// the window moves over the whole screen, header included: the game layer
+// covers the screen from below the status bar (touches up there are lost to
+// the system) down to the tab bar, which this stack screen renders above per
+// MainTabNavigator. MiniPlayer overlays outside the navigator, so its height
+// is subtracted separately. `hidden` is driven by focus only (isFocused) —
+// this screen has no fullscreen/orientation concept, but a Snake tick left
+// running while blurred (e.g. switching tabs) is the same bug VideoPlayer.js
+// has, so it needs the same useIsFocused fix.
 export default function Games({ navigation }) {
   const [activeGame, setActiveGame] = useState(null);
-  const [bodyLayout, setBodyLayout] = useState(null);
+  const [screenLayout, setScreenLayout] = useState(null);
+  const insets = useSafeAreaInsets();
   // Which games' controls splash has already been dismissed this
   // screen-visit — see VideoPlayer.js for the full rationale (same pattern,
   // used identically on both screens that own a GameWindow).
@@ -34,7 +33,7 @@ export default function Games({ navigation }) {
   const isFocused = useIsFocused();
   // MiniPlayer renders as an absolute overlay outside the navigator (see
   // App.js), docked above the tab bar, once a podcast track is loaded —
-  // bodyLayout already excludes the tab bar itself but has no idea
+  // screenLayout already excludes the tab bar itself but has no idea
   // MiniPlayer exists, so its height must be subtracted here too or the
   // window ends up underneath it.
   const miniPlayerHeight = currentTrack ? MINI_PLAYER_HEIGHT : 0;
@@ -54,10 +53,10 @@ export default function Games({ navigation }) {
   }
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={(e) => setScreenLayout(e.nativeEvent.layout)}>
       <BackHeader navigation={navigation} title="Play" />
 
-      <View style={styles.body} onLayout={(e) => setBodyLayout(e.nativeEvent.layout)}>
+      <View style={styles.body}>
         <View style={styles.grid}>
           {GAMES.map((game) => (
             <DestinationCard
@@ -69,20 +68,21 @@ export default function Games({ navigation }) {
           ))}
         </View>
 
-        {activeGame && bodyLayout ? (
-          <View pointerEvents="box-none" style={StyleSheet.absoluteFillObject}>
-            <GameWindow
-              game={activeGame}
-              screenBounds={{ width: bodyLayout.width, height: bodyLayout.height - miniPlayerHeight }}
-              avoidRect={null}
-              hidden={!isFocused}
-              onClose={() => setActiveGame(null)}
-              showSplash={!seenGames.has(activeGame.id)}
-              onDismissSplash={() => setSeenGames((prev) => new Set(prev).add(activeGame.id))}
-            />
-          </View>
-        ) : null}
       </View>
+
+      {activeGame && screenLayout ? (
+        <View pointerEvents="box-none" style={[styles.gameLayer, { top: insets.top }]}>
+          <GameWindow
+            game={activeGame}
+            screenBounds={{ width: screenLayout.width, height: screenLayout.height - insets.top - miniPlayerHeight }}
+            avoidRect={null}
+            hidden={!isFocused}
+            onClose={() => setActiveGame(null)}
+            showSplash={!seenGames.has(activeGame.id)}
+            onDismissSplash={() => setSeenGames((prev) => new Set(prev).add(activeGame.id))}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -91,6 +91,12 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.surfaceGround,
+  },
+  gameLayer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   body: {
     flex: 1,

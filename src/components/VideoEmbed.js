@@ -87,7 +87,7 @@ export default function VideoEmbed({ videoId, width, height, onLoadEnd, onFullsc
 
 const styles = StyleSheet.create({
   loading: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     marginTop: 0,
     alignItems: 'center',
     justifyContent: 'center',
