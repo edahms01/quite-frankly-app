@@ -34,7 +34,7 @@ async function isShort(videoId) {
 }
 
 // A scheduled stream takes over Home's card this long before its start time...
-export const UPCOMING_WINDOW_MS = 30 * 60 * 1000;
+export const UPCOMING_WINDOW_MS = 90 * 60 * 1000;
 // ...and gives it back this long after, if it never actually aired.
 export const LATE_START_GRACE_MS = 2 * 60 * 60 * 1000;
 
