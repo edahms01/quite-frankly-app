@@ -8,9 +8,9 @@ Companion to `quite-frankly-app-plan.md` (decisions/reasoning) — this doc is t
 
 | Code | Source | Notes |
 |---|---|---|
-| `YT-RSS` | YouTube RSS feed | Free, no API key, caps at 15 items. Polled every 15 min to discover brand-new videos (classified + archived into `YT-ARCHIVE`) and to keep Home's "Most Recent" card fresh — no longer powers Watch's grid directly. |
+| `YT-RSS` | YouTube RSS feed | Free, no API key, caps at 15 items. Polled every 5 min to discover brand-new videos (classified + archived into `YT-ARCHIVE`) and to keep Home's "Most Recent" card fresh — no longer powers Watch's grid directly. |
 | `YT-API` | YouTube Data API | Metered/quota'd — one classification call (`short`/`video`/`live`) per newly-discovered video. No longer used for live-status detection. |
-| `TWITCH-ES` | Twitch EventSub (`stream.online`/`stream.offline`) | Webhook-pushed, not polled. `twitch-webhook.js` writes `qf-live-status` (Blobs) and fires the live push alert. Sole live-status source since PR #2, which removed YouTube-based live polling. |
+| `TWITCH-ES` | Twitch EventSub (`stream.online`/`stream.offline`) | Webhook-pushed, not polled. `twitch-webhook.js` writes `qf-live-status` (Blobs) and fires the live push alert. Instant live signal and the only live-push trigger; YouTube's `videos.list` check (`lib/broadcasts.js`, every 5 min) also counts as on air. |
 | `YT-ARCHIVE` | Netlify Blobs, `qf-youtube-archive` | Every video ever discovered by the `YT-RSS` poll, kept sorted freshest-first (`mergeVideosById`). Paginated by `get-youtube-episodes.js`. Powers Watch's entire video grid — a video already in the archive always loads from here, never re-fetched from RSS. |
 | `SC-RSS` | SoundCloud RSS feed | No native pagination — backend caches/parses it, app paginates against the cache. Powers Listen. |
 | `SUBSTACK` | Substack publication "Frank" (`quitefranklyofficial.substack.com`): public RSS `/feed` + JSON `/api/v1/archive` | No auth. `poll-substack.js` (hourly, `0 * * * *`, newest 5 posts; gaps via `scripts/backfill-substack.mjs`; watched daily by the `substack-freshness` GitHub workflow (reads `get-substack-posts?status`)) joins the two by slug and stores metadata in Blobs `substack-posts`/`posts` and free-post bodies in `substack-bodies`. `audience` other than `everyone` = paid: metadata only, never a body. Read by `get-substack-posts.js`. |

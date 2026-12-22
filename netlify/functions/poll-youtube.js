@@ -3,11 +3,12 @@ import { getJSON, setJSON } from './lib/blobs.js';
 import { appendRow, getColumn } from './lib/sheets.js';
 import { filterNewByKey } from './lib/idempotency.js';
 import { getTokensForPreference, sendExpoPushBatch } from './lib/push.js';
-import { CHANNEL_ID, classifyVideo, mergeVideosById, parseISO8601Duration, pickMostRecent, buildFeedCache } from './lib/youtube.js';
+import { CHANNEL_ID, classifyVideo, mergeVideosById, parseISO8601Duration } from './lib/youtube.js';
+import { refreshBroadcasts, syncLiveState } from './lib/broadcasts.js';
 import { secondsToTimestamp } from './lib/duration.js';
 import { sanitizeDescription } from '../../src/lib/sanitizeDescription.js';
 
-export const config = { schedule: '*/15 * * * *' };
+export const config = { schedule: '*/5 * * * *' };
 
 const FEED_URL = `https://www.youtube.com/feeds/videos.xml?channel_id=${CHANNEL_ID}`;
 
@@ -28,43 +29,82 @@ function normalizeEntry(entry) {
   };
 }
 
-export default async () => {
-  const response = await fetch(FEED_URL);
-  if (!response.ok) {
-    return new Response(JSON.stringify({ error: `Feed request failed: ${response.status}` }), {
-      status: 502,
-      headers: { 'Content-Type': 'application/json' },
+async function notifyNewVideos(items) {
+  const tokens = await getTokensForPreference('video');
+  for (const item of items) {
+    await sendExpoPushBatch(tokens, {
+      title: 'New video from Quite Frankly',
+      body: sanitizeDescription(item.title) || 'Watch now',
     });
   }
+}
 
-  const xml = await response.text();
-  const parsed = parser.parse(xml);
-  const entries = parsed.feed?.entry ?? [];
-  const items = (Array.isArray(entries) ? entries : [entries]).map(normalizeEntry);
-
-  const existingIds = await getColumn('youtube rss', 'C');
-  const newItems = filterNewByKey(existingIds, items, (item) => item.id);
-
-  const YOUTUBE_API_KEY = process.env.YOUTUBE_LIVE_STATUS_API_KEY;
-  let enrichedById = new Map();
-  if (newItems.length > 0 && YOUTUBE_API_KEY) {
-    const ids = newItems.map((item) => item.id).join(',');
-    const res = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,liveStreamingDetails&id=${ids}&key=${YOUTUBE_API_KEY}`);
-    if (res.ok) {
-      const data = await res.json();
-      for (const video of data.items ?? []) {
-        enrichedById.set(video.id, video);
-      }
-    } else {
-      console.error(`videos.list enrichment failed: ${res.status}`);
+async function fetchFeedItems(fetchFn) {
+  try {
+    const response = await fetchFn(FEED_URL);
+    if (!response.ok) {
+      console.error(`Feed request failed: ${response.status}`);
+      return null;
     }
+    const parsed = parser.parse(await response.text());
+    const entries = parsed.feed?.entry ?? [];
+    return (Array.isArray(entries) ? entries : [entries]).map(normalizeEntry);
+  } catch (err) {
+    console.error('Feed request failed', err.message);
+    return null;
+  }
+}
+
+// null = the lookup itself failed.
+async function fetchVideoDetails(fetchFn, apiKey, ids) {
+  try {
+    const res = await fetchFn(`https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,liveStreamingDetails&id=${ids.join(',')}&key=${apiKey}`);
+    if (!res.ok) {
+      console.error(`videos.list enrichment failed: ${res.status}`);
+      return null;
+    }
+    const data = await res.json();
+    return new Map((data.items ?? []).map((v) => [v.id, v]));
+  } catch (err) {
+    console.error('videos.list enrichment failed', err.message);
+    return null;
+  }
+}
+
+export async function runPollYouTube({
+  fetchFn = fetch,
+  getJSONFn = getJSON,
+  setJSONFn = setJSON,
+  getColumnFn = getColumn,
+  appendRowFn = appendRow,
+  notifyFn = notifyNewVideos,
+  apiKey = process.env.YOUTUBE_LIVE_STATUS_API_KEY,
+  now = Date.now,
+} = {}) {
+  // A feed outage must not stop the on-air check on streams already known.
+  const items = await fetchFeedItems(fetchFn);
+  const existingArchive = await getJSONFn('qf-youtube-archive', 'episodes', []);
+
+  // The sheet is only read when the feed holds something the archive doesn't.
+  const archivedIds = new Set(existingArchive.map((v) => v.id));
+  const unknown = (items ?? []).filter((item) => !archivedIds.has(item.id));
+  const newItems = unknown.length > 0
+    ? filterNewByKey(await getColumnFn('youtube rss', 'C'), unknown, (item) => item.id)
+    : [];
+
+  let detailsById = new Map();
+  if (newItems.length > 0 && apiKey) {
+    detailsById = await fetchVideoDetails(fetchFn, apiKey, newItems.map((item) => item.id));
   } else if (newItems.length > 0) {
     console.warn('YOUTUBE_LIVE_STATUS_API_KEY not set; falling back to default classification for new videos');
   }
 
   const newArchiveItems = [];
   for (const item of newItems) {
-    const video = enrichedById.get(item.id);
+    const video = detailsById?.get(item.id);
+    // Appending to the sheet marks a video as done for good, so one YouTube
+    // couldn't describe is left for the next run.
+    if (apiKey && !video) continue;
     let contentType = 'video';
     let durationSeconds = 0;
     let description = '';
@@ -88,7 +128,7 @@ export default async () => {
     }
     const url = `https://www.youtube.com/watch?v=${item.id}`;
     const lastSyncedAt = new Date().toISOString();
-    await appendRow('youtube rss', [
+    await appendRowFn('youtube rss', [
       item.title,
       url,
       item.id,
@@ -115,115 +155,39 @@ export default async () => {
     });
   }
 
-  // Loaded unconditionally (not just when there are new videos) so the
-  // feed cache below can pull each RSS item's description from the
-  // archive — the RSS feed itself never carries descriptions, only the
-  // enriched/backfilled archive does.
-  const existingArchive = await getJSON('qf-youtube-archive', 'episodes', []);
-  const mergedArchive = newArchiveItems.length > 0
+  const merged = newArchiveItems.length > 0
     ? mergeVideosById(existingArchive, newArchiveItems)
     : existingArchive;
-  let archiveDirty = newArchiveItems.length > 0;
-
-  // classifyVideo only ever runs once, on first RSS discovery — so a
-  // pre-loaded item classified 'upcoming' would otherwise stay 'upcoming'
-  // forever, even once it's actually gone live or finished airing, which
-  // would make pickMostRecentItem's window check (no upper bound) keep
-  // prioritizing it indefinitely after the show ends. Re-checking any
-  // still-'upcoming' archive entries each poll is what lets it revert to a
-  // normal item (and Most Recent selection fall through to whatever's
-  // actually newest) once it's real. Bounded to however many items are
-  // currently 'upcoming' — normally zero or one, not a new poll loop.
-  const upcomingArchived = mergedArchive.filter((v) => v.contentType === 'upcoming');
-  if (upcomingArchived.length > 0 && YOUTUBE_API_KEY) {
-    const ids = upcomingArchived.map((v) => v.id).join(',');
-    const res = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,liveStreamingDetails&id=${ids}&key=${YOUTUBE_API_KEY}`);
-    if (res.ok) {
-      const data = await res.json();
-      const refreshedById = new Map((data.items ?? []).map((v) => [v.id, v]));
-      for (const archived of upcomingArchived) {
-        const video = refreshedById.get(archived.id);
-        if (!video) continue; // e.g. deleted/privated since — leave the stale entry as-is
-        const durationSeconds = parseISO8601Duration(video.contentDetails.duration);
-        const hasLiveStreamingDetails = 'liveStreamingDetails' in video;
-        let newType;
-        try {
-          newType = await classifyVideo({
-            videoId: archived.id,
-            durationSeconds,
-            liveBroadcastContent: video.snippet.liveBroadcastContent,
-            hasLiveStreamingDetails,
-          });
-        } catch (err) {
-          console.error(`reclassify failed for ${archived.id}, leaving as 'upcoming':`, err.message);
-          continue;
-        }
-        if (newType !== 'upcoming') {
-          archived.contentType = newType;
-          archived.durationSeconds = durationSeconds;
-          archived.durationTimestamp = secondsToTimestamp(durationSeconds);
-          // publishedAt was the pre-load's creation time (hours before air) —
-          // Watch's grid (get-youtube-episodes.js) trusts the archive's
-          // stored order as-is, no re-sort on read, so a stale publishedAt
-          // would leave a just-aired stream buried below whatever was
-          // published later while it sat waiting. actualStartTime is when
-          // it really went live; correct it to that so the archive's own
-          // chronological order (re-sorted below) puts it where it belongs.
-          if (video.liveStreamingDetails?.actualStartTime) {
-            archived.publishedAt = video.liveStreamingDetails.actualStartTime;
-          }
-          archiveDirty = true;
-        }
-      }
-    } else {
-      console.error(`videos.list reclassify failed: ${res.status}`);
-    }
-  } else if (upcomingArchived.length > 0) {
-    console.warn('YOUTUBE_LIVE_STATUS_API_KEY not set; skipping reclassification of upcoming items');
+  const refreshed = await refreshBroadcasts({ archive: merged, apiKey, fetchFn, now: now() });
+  const archive = refreshed.archive;
+  if (newArchiveItems.length > 0 || refreshed.changed) {
+    await setJSONFn('qf-youtube-archive', 'episodes', archive);
   }
 
-  if (archiveDirty) {
-    mergedArchive.sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
-    await setJSON('qf-youtube-archive', 'episodes', mergedArchive);
-  }
+  // Watch reads the archive directly; this keeps Home's card and the on-air
+  // flag current. Selection rules live in lib/youtube.js's pickMostRecent.
+  const { isLive } = await getJSONFn('qf-live-status', 'status', { isLive: false });
+  await syncLiveState({ items: items ?? archive, archive, twitchLive: isLive, now: now(), setJSONFn });
 
-  // Only mostRecent is cached here now — it's the one thing Home.js's
-  // "Most Recent" card still needs from the raw RSS poll. Watch.js reads
-  // its whole list from the archive (get-youtube-episodes.js) instead of
-  // a parallel gridItems cache, so this poll's only other job is
-  // discovering brand-new videos to classify and archive above.
-  //
-  // Selection rules live in lib/youtube.js's pickMostRecent (shared with
-  // twitch-webhook): Twitch-live pins tonight's stream; otherwise a due-soon
-  // pre-load, else the newest non-'upcoming' item. Home's card flips its own
-  // badge from "MOST RECENT" to "LIVE NOW" off the Twitch signal separately.
-  const { isLive } = await getJSON('qf-live-status', 'status', { isLive: false });
-  const mostRecentItem = pickMostRecent({ items, archive: mergedArchive, isLive });
-
-  await setJSON('qf-youtube-cache', 'feed', buildFeedCache(mostRecentItem, mergedArchive));
-
-  // Twitch EventSub is the only live-alert source (real-time, no polling
-  // delay) — never push a "new video" notification for anything the
-  // YouTube poll classified as 'live' or 'upcoming', genuine live start or
-  // pre-load alike. Only a real regular upload/short gets this push.
+  // Twitch EventSub is the only live-alert source — never push a "new video"
+  // notification for a stream or a scheduled placeholder.
   const itemsToNotify = newArchiveItems.filter(
     (item) => item.contentType !== 'upcoming' && item.contentType !== 'live'
   );
   if (itemsToNotify.length > 0) {
     try {
-      const tokens = await getTokensForPreference('video');
-      for (const item of itemsToNotify) {
-        await sendExpoPushBatch(tokens, {
-          title: 'New video from Quite Frankly',
-          body: sanitizeDescription(item.title) || 'Watch now',
-        });
-      }
+      await notifyFn(itemsToNotify);
     } catch (err) {
       console.error('Push notification step failed for new videos', err);
     }
   }
 
-  return new Response(JSON.stringify({ ok: true, cached: items.length, newRows: newItems.length }), {
+  return { ok: true, cached: items?.length ?? 0, newRows: newArchiveItems.length };
+}
+
+export default async () => {
+  const result = await runPollYouTube();
+  return new Response(JSON.stringify(result), {
     headers: { 'Content-Type': 'application/json' },
   });
 };

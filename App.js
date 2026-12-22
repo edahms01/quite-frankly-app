@@ -21,7 +21,6 @@ import { colors, spacing } from './src/theme';
 import { YouTubeFeedProvider } from './src/context/YouTubeFeedContext';
 import { AudioPlayerProvider } from './src/context/AudioPlayerContext';
 import { NetworkProvider } from './src/context/NetworkContext';
-import { LiveStatusProvider } from './src/context/LiveStatusContext';
 import { FeatureFlagsProvider } from './src/context/FeatureFlagsContext';
 import { navigationRef } from './src/navigation/navigationRef';
 
@@ -79,7 +78,6 @@ export default function App() {
         <NetworkProvider>
           <FeatureFlagsProvider>
           <YouTubeFeedProvider>
-            <LiveStatusProvider>
             <AudioPlayerProvider>
               <View style={{ flex: 1 }}>
                 <NavigationContainer ref={navigationRef} theme={navTheme}>
@@ -89,7 +87,6 @@ export default function App() {
                 <OfflineBanner />
               </View>
             </AudioPlayerProvider>
-            </LiveStatusProvider>
           </YouTubeFeedProvider>
           </FeatureFlagsProvider>
         </NetworkProvider>
