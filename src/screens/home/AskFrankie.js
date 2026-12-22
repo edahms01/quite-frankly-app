@@ -130,7 +130,7 @@ const styles = StyleSheet.create({
   webviewWrap: { flex: 1 },
   webview: { flex: 1, backgroundColor: colors.surfaceGround },
   loadingOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     marginTop: 0,
     alignItems: 'center',
     justifyContent: 'center',
