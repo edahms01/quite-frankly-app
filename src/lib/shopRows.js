@@ -1,12 +1,12 @@
 // Shop rows come from the public Google Sheet, so a row can be removed there without a build. This list covers rows the app must not show even if the
-// sheet still has them (Wise Wolf sells gold and silver; held back from the first release). Matched case-insensitively on the row name or the link.
-// Edit HIDDEN_SHOP_ROWS to add more; nothing else needs to change.
-export const HIDDEN_SHOP_ROWS = { names: ['wise wolf'], urlParts: ['quitefrankly.gold', 'wisewolf'] };
+// sheet still has them. Empty now: Wise Wolf (gold and silver) is shown again to see whether the stores object. If they do, put back
+// names: ['wise wolf'], urlParts: ['quitefrankly.gold', 'wisewolf']. Matched case-insensitively on the row name or the link.
+export const HIDDEN_SHOP_ROWS = { names: [], urlParts: [] };
 
-export function isHiddenShopRow(name, url) {
+export function isHiddenShopRow(name, url, hidden = HIDDEN_SHOP_ROWS) {
   const n = String(name ?? '').toLowerCase();
   const u = String(url ?? '').toLowerCase();
-  return HIDDEN_SHOP_ROWS.names.some((p) => n.includes(p)) || HIDDEN_SHOP_ROWS.urlParts.some((p) => u.includes(p));
+  return hidden.names.some((p) => n.includes(p)) || hidden.urlParts.some((p) => u.includes(p));
 }
 
 // rows: parsed CSV rows ({ Category, Name, URL, Note, Code }) -> { stores, affiliates }

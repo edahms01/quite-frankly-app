@@ -1,10 +1,11 @@
-import { Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Linking, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { WebView } from 'react-native-webview';
+import * as WebBrowser from 'expo-web-browser';
 import { colors, fontFamily, fontSize, radius, spacing } from '../../theme';
 import { button, buttonText } from '../../design/qf-presets';
 import BackHeader from '../../components/BackHeader';
 import Section from '../../components/Section';
-import { allowBandcampNavigation, BANDCAMP_EMBED_HEIGHT, BANDCAMP_EMBED_URL } from '../../lib/bandcampEmbed';
+import { bandcampNavigation, BANDCAMP_ALBUM_URL, bandcampEmbedHeight, BANDCAMP_EMBED_URL } from '../../lib/bandcampEmbed';
 
 const SPOTIFY_PLAYLIST_ID = '1bpbozIzTEHbvtVRf8nyyI';
 const SPOTIFY_PLAYLIST_URL = `https://open.spotify.com/playlist/${SPOTIFY_PLAYLIST_ID}`;
@@ -12,7 +13,15 @@ const SPOTIFY_PLAYLIST_URL = `https://open.spotify.com/playlist/${SPOTIFY_PLAYLI
 // 30s previews in the embed; the "Open in Spotify" button is the full-play path.
 const SPOTIFY_EMBED_URL = `https://open.spotify.com/embed/playlist/${SPOTIFY_PLAYLIST_ID}?utm_source=generator&theme=0`;
 
+// Only the player loads in the card; its Buy, share and title links open in the in-app browser.
+function onBandcampRequest(request) {
+  const action = bandcampNavigation(request.url);
+  if (action === 'browser') WebBrowser.openBrowserAsync(request.url, { dismissButtonStyle: 'close' });
+  return action === 'stay';
+}
+
 export default function Music({ navigation }) {
+  const { width: windowWidth } = useWindowDimensions();
   return (
     <ScrollView style={styles.container}>
       <BackHeader title="Jam" navigation={navigation} />
@@ -35,17 +44,22 @@ export default function Music({ navigation }) {
         </Section>
 
         <Section title="Set the Charge">
-          <View style={[styles.playerCard, styles.bandcampCard]}>
+          <View style={[styles.playerCard, { height: bandcampEmbedHeight(windowWidth - 2 * spacing.md) }]}>
             <WebView
               source={{ uri: BANDCAMP_EMBED_URL }}
               style={styles.webview}
               scrollEnabled={false}
-              // the player's title and "bc" mark link to the album (store) page: only the player itself may load
-              onShouldStartLoadWithRequest={(request) => allowBandcampNavigation(request.url)}
+              onShouldStartLoadWithRequest={onBandcampRequest}
               setSupportMultipleWindows={false}
             />
           </View>
           <Text style={styles.caption}>Powered by Bandcamp</Text>
+          <TouchableOpacity
+            style={styles.linkButton}
+            onPress={() => Linking.openURL(BANDCAMP_ALBUM_URL)}
+          >
+            <Text style={styles.linkButtonText}>Open in Bandcamp</Text>
+          </TouchableOpacity>
         </Section>
       </View>
     </ScrollView>
@@ -70,9 +84,6 @@ const styles = StyleSheet.create({
   },
   spotifyCard: {
     height: 152,
-  },
-  bandcampCard: {
-    height: BANDCAMP_EMBED_HEIGHT,
   },
   webview: {
     flex: 1,
