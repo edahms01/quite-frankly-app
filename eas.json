@@ -24,6 +24,13 @@
         "EXPO_PUBLIC_API_BASE_URL": "https://quite-frankly-app.netlify.app"
       }
     },
+    "simulator": {
+      "extends": "production",
+      "autoIncrement": false,
+      "ios": {
+        "simulator": true
+      }
+    },
     "release-qa": {
       "extends": "production",
       "autoIncrement": false,
