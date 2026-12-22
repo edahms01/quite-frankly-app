@@ -10,7 +10,7 @@ import WritingSubstack from './WritingSubstack';
 const TABS = [
   { key: 'substack', label: 'Substack' },
   { key: 'blog', label: 'Blog' },
-  { key: 'newsletter', label: 'Newsletter' },
+  { key: 'newsletter', label: 'Newsletter', sublabel: '(Archives)' },
 ];
 
 // Writing is one screen: Substack | Blog | Newsletter segmented control,
