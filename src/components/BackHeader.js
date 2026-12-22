@@ -4,7 +4,7 @@ import { ChevronLeft } from 'lucide-react-native';
 import { colors, fontFamily, fontSize, spacing } from '../theme';
 import { title as titlePreset } from '../design/qf-presets';
 import AvatarButton from './AvatarButton';
-import OnAirBadge from './OnAirBadge';
+import HeaderStatus from './HeaderStatus';
 
 // Every screen using this renders it as a plain child (inside a ScrollView
 // or View, not wrapped in its own SafeAreaView), so without accounting for
@@ -45,7 +45,7 @@ export default function BackHeader({
         </View>
         {hideAvatar ? null : (
           <View style={styles.headerRight}>
-            <OnAirBadge />
+            <HeaderStatus />
             <AvatarButton onPress={() => navigation.navigate('AccountStack')} />
           </View>
         )}

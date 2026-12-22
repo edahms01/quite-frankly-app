@@ -9,8 +9,7 @@ import { caption, tag, tagLive, tagLiveText, tagSolid, tagSolidText } from '../.
 import DestinationCard from '../../components/DestinationCard';
 import AvatarButton from '../../components/AvatarButton';
 import Wordmark from '../../components/Wordmark';
-import OnAirBadge from '../../components/OnAirBadge';
-import UpcomingCountdown from '../../components/UpcomingCountdown';
+import HeaderStatus from '../../components/HeaderStatus';
 import VideoEmbed from '../../components/VideoEmbed';
 import VideoThumbnailOverlay from '../../components/VideoThumbnailOverlay';
 import { useYouTubeFeed } from '../../context/YouTubeFeedContext';
@@ -84,15 +83,10 @@ export default function Home({ navigation }) {
       }
     >
       <View style={styles.header}>
-        <Wordmark width={190} />
+        <Wordmark width={190} style={styles.wordmark} />
         <View style={styles.headerRight}>
-          <View style={styles.onAirGroup}>
-            <UpcomingCountdown scheduledStartTime={mostRecent?.scheduledStartTime} />
-            <OnAirBadge />
-          </View>
-          <View style={styles.avatarNudge}>
-            <AvatarButton onPress={() => navigation.navigate('AccountStack')} />
-          </View>
+          <HeaderStatus />
+          <AvatarButton onPress={() => navigation.navigate('AccountStack')} />
         </View>
       </View>
 
@@ -181,26 +175,18 @@ const styles = StyleSheet.create({
   },
   header: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
+    alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacing.sm,
   },
   headerRight: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: spacing.sm,
-  },
-  // Static nudge, tuned by eye — just moves AvatarButton down to meet
-  // OnAirBadge's bottom edge, no change to OnAirBadge/onAirGroup at all.
-  avatarNudge: {
-    marginTop: 8,
-  },
-  // OnAirBadge's vertical center lines up with the seam between
-  // UpcomingCountdown's two text lines — centered against the countdown
-  // specifically, not the wordmark (that's headerRight's flex-end job).
-  onAirGroup: {
-    flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+  },
+  // Gives way only when the countdown needs the room on a narrow phone.
+  wordmark: {
+    flexShrink: 1,
   },
   mostRecentCard: {
     backgroundColor: colors.surfaceCard,

@@ -1,3 +1,5 @@
+import { countdownTime } from '../utils/countdownTime.js';
+
 // What a video is doing right now, for its pill and meta line. `isLive` comes
 // from the Home feed, `liveNow` from the archive (Watch).
 const NEVER_AIRED_MS = 2 * 60 * 60 * 1000;
@@ -22,7 +24,6 @@ export function videoStatusLabel(video, now = Date.now()) {
   const state = videoState(video, now);
   if (state === 'live') return 'Live now';
   if (state !== 'upcoming') return null;
-  const minutes = Math.ceil((Date.parse(video.scheduledStartTime) - now) / 60000);
-  if (!(minutes > 0)) return 'Starting soon';
-  return `Starts in ${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  const countdown = countdownTime(video.scheduledStartTime, now);
+  return countdown ? `Starts in ${countdown}` : 'Starting soon';
 }

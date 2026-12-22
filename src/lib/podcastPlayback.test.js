@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MAX_SAVED_POSITIONS, nextSpeed, parsePositions, parseSpeed, rememberPosition, skipTarget } from './podcastPlayback.js';
+import { MAX_SAVED_POSITIONS, isAtEnd, nextSpeed, parsePositions, parseSpeed, rememberPosition, skipTarget } from './podcastPlayback.js';
 
 test('speed cycles 1x, 1.25x, 1.5x, 2x and back to 1x', () => {
   assert.deepEqual([1, 1.25, 1.5, 2].map(nextSpeed), [1.25, 1.5, 2, 1]);
@@ -51,8 +51,20 @@ test('unreadable stored positions are ignored', () => {
   assert.deepEqual(parsePositions('{"a":12,"b":"x"}'), { a: 12 });
 });
 
-// The player and screens import native modules, so the wiring is checked by reading their source.
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+
+test('an episode that has played to the end is recognised, so play can start it over', () => {
+  assert.equal(isAtEnd(7000, 7000), true);
+  assert.equal(isAtEnd(6999.6, 7000), true);
+  assert.equal(isAtEnd(6990, 7000), false);
+  assert.equal(isAtEnd(0, 0), false); // length not known yet
+});
+
+test('play rewinds a finished episode', () => {
+  assert.match(read('../context/AudioPlayerContext.js'), /if \(isAtEnd\(player\.currentTime, player\.duration\)\) player\.seekTo\(0\);/);
+});
+
+// The player and screens import native modules, so the wiring is checked by reading their source.
 
 test('lock screen shows skip buttons, and the player offers skip and speed', () => {
   const context = read('../context/AudioPlayerContext.js');
