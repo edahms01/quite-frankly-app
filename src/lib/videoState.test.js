@@ -16,7 +16,7 @@ test('a scheduled stream reads as upcoming with its countdown', () => {
   const video = at('2026-12-23T00:00:00Z');
   assert.equal(videoState(video, NOW), 'upcoming');
   assert.equal(pillType(video, NOW), 'upcoming');
-  assert.equal(videoStatusLabel(video, NOW), 'Starts in 0h 20m');
+  assert.equal(videoStatusLabel(video, NOW), 'Starts in 20 min');
 });
 
 test('a start time just passed reads "Starting soon"; a placeholder that never aired drops the label', () => {
