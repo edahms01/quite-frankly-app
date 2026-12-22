@@ -2,7 +2,7 @@
   "expo": {
     "name": "Quite Frankly",
     "slug": "quite-frankly",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "scheme": "quitefrankly",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
