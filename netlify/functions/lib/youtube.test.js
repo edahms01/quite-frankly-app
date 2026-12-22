@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyVideo, buildFeedCache, pickMostRecent, pickMostRecentItem, pickTonightsStream, UPCOMING_WINDOW_MS } from './youtube.js';
+import { classifyVideo, buildFeedCache, pickMostRecent, pickMostRecentItem, pickTonightsStream, UPCOMING_WINDOW_MS, visibleEpisodes } from './youtube.js';
 
 test('classifyVideo: liveBroadcastContent "upcoming" is upcoming, not live', async () => {
   const result = await classifyVideo({
@@ -58,13 +58,13 @@ test('pickMostRecentItem: upcoming item far out (4h) is skipped, newest real ite
   assert.deepEqual(pickMostRecentItem(items, getArchived, NOW), { id: 'real' });
 });
 
-test('pickMostRecentItem: upcoming item due soon (1h) wins even though it is not items[0]', () => {
+test('pickMostRecentItem: upcoming item due soon (20m) wins even though it is not items[0]', () => {
   // Regression case: a newer, unrelated video (e.g. a Short posted while the
   // pre-load sits waiting) must not bump the due-soon pre-load out of the slot.
   const items = [{ id: 'newerReal' }, { id: 'pre' }];
   const getArchived = archiveMap([
     { id: 'newerReal', contentType: 'video' },
-    { id: 'pre', contentType: 'upcoming', scheduledStartTime: '2026-09-28T13:00:00Z' },
+    { id: 'pre', contentType: 'upcoming', scheduledStartTime: '2026-09-28T12:20:00Z' },
   ]);
   assert.deepEqual(pickMostRecentItem(items, getArchived, NOW), { id: 'pre' });
 });
@@ -182,8 +182,80 @@ test('buildFeedCache: same shape whether the item came from RSS or the archive',
   const fromArchive = buildFeedCache(archive[0], archive, 'now');
   assert.deepEqual(fromRss, fromArchive);
   assert.deepEqual(fromRss, {
-    mostRecent: { id: 'a', title: 'T', publishedAt: 'P', thumbnailUrl: 'U', description: 'D', contentType: 'live', scheduledStartTime: 'S' },
+    mostRecent: { id: 'a', title: 'T', publishedAt: 'P', thumbnailUrl: 'U', description: 'D', contentType: 'live', scheduledStartTime: 'S', isLive: false },
     updatedAt: 'now',
   });
   assert.deepEqual(buildFeedCache(null, archive, 'now'), { mostRecent: null, updatedAt: 'now' });
+});
+
+test('upcoming takeover starts 30 minutes before the scheduled time, not earlier', () => {
+  const items = [{ id: 'clip' }, { id: 'pre' }];
+  const archive = [
+    { id: 'clip', contentType: 'video' },
+    { id: 'pre', contentType: 'upcoming', scheduledStartTime: '2026-09-28T12:31:00Z' },
+  ];
+  assert.equal(pickMostRecent({ items, archive, now: NOW }).id, 'clip');
+});
+
+test('a placeholder that never aired stops holding the slot 2h after its start time', () => {
+  const items = [{ id: 'clip' }, { id: 'pre' }];
+  const archive = [
+    { id: 'clip', contentType: 'video' },
+    { id: 'pre', contentType: 'upcoming', scheduledStartTime: '2026-09-28T09:59:00Z' },
+  ];
+  assert.equal(pickMostRecent({ items, archive, now: NOW }).id, 'clip');
+});
+
+test('YouTube on-air stream beats a newer clip even when Twitch says offline', () => {
+  const items = [{ id: 'clip' }, { id: 'show' }];
+  const archive = [
+    { id: 'clip', contentType: 'video' },
+    { id: 'show', contentType: 'live', liveNow: true, scheduledStartTime: '2026-09-28T11:00:00Z' },
+  ];
+  assert.equal(pickMostRecent({ items, archive, isLive: false, now: NOW }).id, 'show');
+});
+
+test('Twitch live never pins a stream that already ended', () => {
+  const items = [{ id: 'clip' }, { id: 'morning' }];
+  const archive = [
+    { id: 'clip', contentType: 'video', publishedAt: '2026-09-28T11:00:00Z' },
+    { id: 'morning', contentType: 'live', ended: true, scheduledStartTime: '2026-09-28T08:00:00Z' },
+  ];
+  assert.equal(pickTonightsStream(archive, NOW), null);
+  assert.equal(pickMostRecent({ items, archive, isLive: true, now: NOW }).id, 'clip');
+});
+
+test('a deleted video is never picked and never listed', () => {
+  const items = [{ id: 'gone' }, { id: 'clip' }];
+  const archive = [
+    { id: 'gone', contentType: 'live', unavailable: true, scheduledStartTime: '2026-09-28T12:00:00Z' },
+    { id: 'clip', contentType: 'video' },
+  ];
+  assert.equal(pickMostRecent({ items, archive, isLive: true, now: NOW }).id, 'clip');
+  assert.deepEqual(visibleEpisodes(archive).map((e) => e.id), ['clip']);
+});
+
+test('newest video is judged by when a stream actually aired, not its RSS placeholder time', () => {
+  const items = [
+    { id: 'clip', publishedAt: '2026-09-28T09:00:00Z' },
+    { id: 'show', publishedAt: '2026-09-28T06:00:00Z' },
+  ];
+  const archive = [
+    { id: 'clip', contentType: 'video' },
+    { id: 'show', contentType: 'live', ended: true, actualStartTime: '2026-09-28T10:00:00Z' },
+  ];
+  assert.equal(pickMostRecent({ items, archive, now: NOW }).id, 'show');
+});
+
+test('buildFeedCache marks the card live only for the on-air video, or tonight\'s stream while Twitch is live', () => {
+  const archive = [
+    { id: 'clip', contentType: 'video' },
+    { id: 'onair', contentType: 'live', liveNow: true },
+    { id: 'pre', contentType: 'upcoming', scheduledStartTime: '2026-09-28T12:00:00Z' },
+  ];
+  const card = (id, twitchLive) => buildFeedCache(archive.find((e) => e.id === id), archive, 'x', { twitchLive, now: NOW }).mostRecent.isLive;
+  assert.equal(card('onair', false), true);
+  assert.equal(card('pre', true), true);
+  assert.equal(card('pre', false), false);
+  assert.equal(card('clip', true), false);
 });

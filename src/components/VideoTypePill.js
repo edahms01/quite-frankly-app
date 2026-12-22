@@ -1,13 +1,16 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { colors, fontFamily, fontSize, radius, spacing } from '../theme';
 
-// contentType comes from poll-youtube.js's classifyVideo() — 'short' |
-// 'video' | 'live'. "Stream" is the display label for 'live' (the data
+// type is src/lib/videoState.js's pillType(): the archive's contentType
+// ('short' | 'video' | 'live'), or 'upcoming' / 'onair' for a stream that
+// hasn't started / is broadcasting now. "Stream" is the display label for 'live' (the data
 // value stays 'live' to match the sheet/archive column).
 const TYPE_META = {
   short: { label: 'Short', color: colors.typeShort },
   video: { label: 'Video', color: colors.typeVideo },
   live: { label: 'Stream', color: colors.typeStream },
+  upcoming: { label: 'Upcoming', color: colors.typeStream },
+  onair: { label: 'Live', color: colors.statusLive },
 };
 
 // Renders nothing for an unrecognized/missing type (e.g. an older cached

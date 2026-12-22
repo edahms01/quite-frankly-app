@@ -33,42 +33,56 @@ async function isShort(videoId) {
   return res.status === 200; // 3xx = redirected to /watch = not actually a Short
 }
 
-export const UPCOMING_WINDOW_MS = 3 * 60 * 60 * 1000;
+// A scheduled stream takes over Home's card this long before its start time...
+export const UPCOMING_WINDOW_MS = 30 * 60 * 1000;
+// ...and gives it back this long after, if it never actually aired.
+export const LATE_START_GRACE_MS = 2 * 60 * 60 * 1000;
 
-// Picks Home's "Most Recent" item from `items` (RSS order, newest first).
-// getArchived(id) looks up that item's archive record (contentType,
-// scheduledStartTime), e.g. a Map's .get bound, or archiveById.get.
-//
-// Priority: a pre-loaded/'upcoming' item due within UPCOMING_WINDOW_MS of
-// its scheduledStartTime wins outright — it's about to be the show, so it
-// takes over even if something else was published more recently (a Short
-// posted while the pre-load sits waiting shouldn't bump it). Otherwise,
-// fall back to the newest item that isn't 'upcoming' at all — a pre-load
-// still more than the window away is invisible to this selection, same as
-// one with no known scheduledStartTime (fails open: never hidden, just
-// never prioritized either).
-export function pickMostRecentItem(items, getArchived, now = Date.now()) {
-  const dueSoon = items.find((item) => {
-    const archived = getArchived(item.id);
-    if (archived?.contentType !== 'upcoming' || !archived.scheduledStartTime) return false;
-    return new Date(archived.scheduledStartTime).getTime() - now <= UPCOMING_WINDOW_MS;
-  });
-  if (dueSoon) return dueSoon;
-  return items.find((item) => getArchived(item.id)?.contentType !== 'upcoming') ?? items[0] ?? null;
+// Videos YouTube no longer returns (deleted/private) are kept in the archive
+// but never shown or picked; lib/broadcasts.js sets the flag.
+export function visibleEpisodes(archive) {
+  return archive.filter((entry) => !entry.unavailable);
 }
 
-// Tonight's show, for the Twitch-live override: the archive's 'upcoming' or
-// 'live' item whose scheduledStartTime is closest to now, within
-// TONIGHTS_STREAM_WINDOW_MS either side (keeps yesterday's finished 'live'
-// item from ever qualifying). Used while Twitch reports isLive so Home's
-// Most Recent card can't be bumped off the show by anything else.
+function airedAt(item, archived) {
+  return Date.parse(archived?.actualStartTime ?? item.publishedAt);
+}
+
+// Picks Home's "Most Recent" item from `items` (RSS entries or archive
+// entries) when nothing is on air. getArchived(id) looks up the item's archive
+// record (contentType, scheduledStartTime, actualStartTime).
+//
+// A scheduled stream inside its takeover window wins outright (a Short posted
+// while the placeholder sits waiting shouldn't bump it). Otherwise the newest
+// item that isn't 'upcoming', dating a stream by when it actually aired. A
+// placeholder with no scheduledStartTime is never prioritized.
+export function pickMostRecentItem(items, getArchived, now = Date.now()) {
+  const visible = items.filter((item) => !getArchived(item.id)?.unavailable);
+  const dueSoon = visible.find((item) => {
+    const archived = getArchived(item.id);
+    if (archived?.contentType !== 'upcoming' || !archived.scheduledStartTime) return false;
+    const untilStart = new Date(archived.scheduledStartTime).getTime() - now;
+    return untilStart <= UPCOMING_WINDOW_MS && untilStart >= -LATE_START_GRACE_MS;
+  });
+  if (dueSoon) return dueSoon;
+  const real = visible.filter((item) => getArchived(item.id)?.contentType !== 'upcoming');
+  if (real.length === 0) return visible[0] ?? null;
+  return real.reduce((best, item) =>
+    airedAt(item, getArchived(item.id)) > airedAt(best, getArchived(best.id)) ? item : best
+  );
+}
+
+// Tonight's show, for when Twitch reports live but YouTube hasn't been seen on
+// air yet: the 'upcoming' or 'live' stream, not already ended, whose
+// scheduledStartTime is closest to now within TONIGHTS_STREAM_WINDOW_MS.
 export const TONIGHTS_STREAM_WINDOW_MS = 6 * 60 * 60 * 1000;
 
 export function pickTonightsStream(archive, now = Date.now()) {
   let best = null;
   let bestDistance = Infinity;
-  for (const entry of archive) {
+  for (const entry of visibleEpisodes(archive)) {
     if ((entry.contentType !== 'upcoming' && entry.contentType !== 'live') || !entry.scheduledStartTime) continue;
+    if (entry.ended) continue;
     const distance = Math.abs(new Date(entry.scheduledStartTime).getTime() - now);
     if (distance <= TONIGHTS_STREAM_WINDOW_MS && distance < bestDistance) {
       best = entry;
@@ -78,37 +92,44 @@ export function pickTonightsStream(archive, now = Date.now()) {
   return best;
 }
 
+// The stream YouTube itself reports as broadcasting right now, if any.
+export function findOnAir(archive) {
+  const startOf = (entry) => Date.parse(entry.actualStartTime ?? entry.scheduledStartTime ?? entry.publishedAt) || 0;
+  return visibleEpisodes(archive)
+    .filter((entry) => entry.liveNow)
+    .reduce((best, entry) => (!best || startOf(entry) > startOf(best) ? entry : best), null);
+}
+
 // Home's "Most Recent" selection, in priority order:
-//   1. Twitch reports live and tonight's stream exists -> that stream (pinned,
-//      so nothing newer can take the slot mid-show).
-//   2./3. Otherwise pickMostRecentItem: a due-soon pre-load, else newest real item.
-// Called by both poll-youtube (items = RSS) and twitch-webhook (items = [],
-// rule 1 only) so the rules live in exactly one place. A null result from the
-// webhook's call means "nothing to pin", never "clear the cache".
+//   1. YouTube says a stream is on air -> that stream.
+//   2. Twitch says live -> tonight's stream (YouTube may not be checked yet).
+//   3. Otherwise pickMostRecentItem: a stream about to start, else newest video.
+// `isLive` is the Twitch signal.
 export function pickMostRecent({ items, archive, isLive = false, now = Date.now() }) {
-  if (isLive) {
-    const tonights = pickTonightsStream(archive, now);
-    if (tonights) return items.find((item) => item.id === tonights.id) ?? tonights;
-  }
+  const current = findOnAir(archive) ?? (isLive ? pickTonightsStream(archive, now) : null);
+  if (current) return items.find((item) => item.id === current.id) ?? current;
   const archiveById = new Map(archive.map((entry) => [entry.id, entry]));
   return pickMostRecentItem(items, (id) => archiveById.get(id), now);
 }
 
 // The one place the qf-youtube-cache 'feed' shape is defined. `item` may be an
 // RSS item or an archive entry; description/contentType/scheduledStartTime
-// always come from the archive.
-export function buildFeedCache(item, archive, updatedAt = new Date().toISOString()) {
+// always come from the archive. mostRecent.isLive drives the card's pill, so
+// the video and its label come from the same answer.
+export function buildFeedCache(item, archive, updatedAt = new Date().toISOString(), { twitchLive = false, now = Date.now() } = {}) {
   if (!item) return { mostRecent: null, updatedAt };
   const archived = archive.find((entry) => entry.id === item.id);
+  const isLive = Boolean(archived?.liveNow) || (twitchLive && pickTonightsStream(archive, now)?.id === item.id);
   return {
     mostRecent: {
       id: item.id,
       title: item.title,
-      publishedAt: item.publishedAt,
+      publishedAt: archived?.actualStartTime ?? item.publishedAt,
       thumbnailUrl: item.thumbnailUrl,
       description: archived?.description ?? '',
       contentType: archived?.contentType,
       scheduledStartTime: archived?.scheduledStartTime ?? null,
+      isLive,
     },
     updatedAt,
   };

@@ -7,6 +7,7 @@ import { pill, pillText } from '../../design/qf-presets';
 import BackHeader from '../../components/BackHeader';
 import VideoTypePill from '../../components/VideoTypePill';
 import { relativeTime } from '../../utils/relativeTime';
+import { pillType, videoStatusLabel } from '../../lib/videoState';
 import LoadingState from '../../components/LoadingState';
 import ErrorState from '../../components/ErrorState';
 import EmptyState from '../../components/EmptyState';
@@ -34,8 +35,8 @@ function VideoCard({ video, onPress }) {
       </View>
       <Text style={styles.videoTitle} numberOfLines={2}>{video.title}</Text>
       <View style={styles.metaRow}>
-        <Text style={styles.videoMeta}>{relativeTime(video.publishedAt)}</Text>
-        <VideoTypePill type={video.contentType} />
+        <Text style={styles.videoMeta}>{videoStatusLabel(video) ?? relativeTime(video.publishedAt)}</Text>
+        <VideoTypePill type={pillType(video)} />
       </View>
     </TouchableOpacity>
   );

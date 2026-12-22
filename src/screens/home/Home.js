@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Platform, RefreshControl,ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CirclePlay, Headphones, MessageSquare, ShoppingBag, Calendar as CalendarIcon, BookOpen, Music2, Gamepad2, Bot, Phone } from 'lucide-react-native';
@@ -14,22 +14,19 @@ import UpcomingCountdown from '../../components/UpcomingCountdown';
 import VideoEmbed from '../../components/VideoEmbed';
 import VideoThumbnailOverlay from '../../components/VideoThumbnailOverlay';
 import { useYouTubeFeed } from '../../context/YouTubeFeedContext';
-import { useLiveStatus } from '../../context/LiveStatusContext';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext';
 import { useVideoActiveSource } from '../../hooks/useVideoActiveSource';
 import { useFirstHomePushPrompt } from '../../hooks/useFirstHomePushPrompt';
 import { relativeTime } from '../../utils/relativeTime';
+import { videoState, videoStatusLabel } from '../../lib/videoState';
 import LoadingState from '../../components/LoadingState';
 import ErrorState from '../../components/ErrorState';
 import EmptyState from '../../components/EmptyState';
 
-// Frank multistreams to YouTube/Twitch/Rumble/etc. simultaneously — isLive
-// is a Twitch-webhook-driven signal (fast, no polling-limit delay), used
-// purely to flip this card's badge/label. Playback itself is always the
-// YouTube embed below: mostRecent already points at the live broadcast's
-// own video ID once it starts (YouTube's RSS feed lists it as the newest
-// entry), and the YouTube iframe player embeds a live stream the same way
-// it embeds a VOD, so no separate live-specific embed path is needed.
+// Which video this card shows, and whether it is live, is decided by the
+// backend (netlify/functions/lib/youtube.js); the badge reads mostRecent's own
+// isLive so it always describes the video on screen. Playback is always the
+// YouTube embed, which handles a live or scheduled stream like any other video.
 // Matches VideoPlayer.js's playerArea — needed for the actual YouTube
 // embed (not just our own thumbnail/play-button visuals) to render its UI
 // within the visible area; at 160 the iframe's own play button rendered
@@ -58,16 +55,14 @@ const DESTINATIONS = [
 export default function Home({ navigation }) {
   useFirstHomePushPrompt(navigation);      // the one-time notification prompt (onboarding no longer asks)
   const { mostRecent, loading, error, refetch } = useYouTubeFeed();
-  const { isLive } = useLiveStatus();
   const flags = useFeatureFlags();
-  // The feed is otherwise fetched once at launch — when Twitch flips live, the
-  // backend has just re-pinned tonight's stream as Most Recent, so pull it.
-  useEffect(() => {
-    if (isLive) refetch();
-  }, [isLive]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [embedVisible, setEmbedVisible] = useState(false);
+  // The video being played is held here, so a refresh can't swap it mid-watch.
+  const [playing, setPlaying] = useState(null);
+  const embedVisible = playing !== null;
+  const card = playing ?? mostRecent;
+  const state = videoState(card);
   const [refreshing, setRefreshing] = useState(false);
-  const { claim } = useVideoActiveSource({ onForcedStop: () => setEmbedVisible(false) });
+  const { claim } = useVideoActiveSource({ onForcedStop: () => setPlaying(null) });
   const { width: windowWidth } = useWindowDimensions();
   const cardWidth = windowWidth - 2 * spacing.md;
 
@@ -106,7 +101,7 @@ export default function Home({ navigation }) {
         onPress={() => {
           if (mostRecent) {
             claim();
-            setEmbedVisible(true);
+            setPlaying(mostRecent);
           }
         }}
         activeOpacity={0.85}
@@ -115,15 +110,17 @@ export default function Home({ navigation }) {
         disabled={embedVisible || !mostRecent}
       >
         {embedVisible ? null : (
-          <View style={[styles.badge, isLive ? styles.badgeLive : styles.badgeRecent]}>
-            <Text style={isLive ? styles.badgeTextLive : styles.badgeTextRecent}>{isLive ? 'Live Now' : 'Most Recent'}</Text>
+          <View style={[styles.badge, state === 'live' ? styles.badgeLive : styles.badgeRecent]}>
+            <Text style={state === 'live' ? styles.badgeTextLive : styles.badgeTextRecent}>
+              {state === 'live' ? 'Live Now' : state === 'upcoming' ? 'Upcoming' : 'Most Recent'}
+            </Text>
           </View>
         )}
         <View style={styles.thumbnail}>
           {embedVisible ? (
-            <VideoEmbed videoId={mostRecent.id} width={cardWidth} height={VIDEO_HEIGHT} />
+            <VideoEmbed videoId={card.id} width={cardWidth} height={VIDEO_HEIGHT} />
           ) : (
-            <VideoThumbnailOverlay thumbnailUrl={mostRecent?.thumbnailUrl} />
+            <VideoThumbnailOverlay thumbnailUrl={card?.thumbnailUrl} />
           )}
         </View>
         <View style={styles.mostRecentInfo}>
@@ -131,10 +128,10 @@ export default function Home({ navigation }) {
             <LoadingState message="Loading…" style={styles.inlineState} />
           ) : error ? (
             <ErrorState message="Unable to load latest video" style={styles.inlineState} />
-          ) : mostRecent ? (
+          ) : card ? (
             <>
-              <Text style={styles.videoTitle} numberOfLines={2}>{mostRecent.title}</Text>
-              <Text style={styles.videoMeta}>Uploaded {relativeTime(mostRecent.publishedAt)}</Text>
+              <Text style={styles.videoTitle} numberOfLines={2}>{card.title}</Text>
+              <Text style={styles.videoMeta}>{videoStatusLabel(card) ?? `Uploaded ${relativeTime(card.publishedAt)}`}</Text>
             </>
           ) : (
             <EmptyState message="No recent videos yet." style={styles.inlineState} />

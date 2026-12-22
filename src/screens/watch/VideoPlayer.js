@@ -4,6 +4,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { colors, fontFamily, fontSize, radius, shadows, spacing } from '../../theme';
 import { button, buttonText } from '../../design/qf-presets';
 import { relativeTime } from '../../utils/relativeTime';
+import { pillType, videoStatusLabel } from '../../lib/videoState';
 import VideoEmbed from '../../components/VideoEmbed';
 import VideoThumbnailOverlay from '../../components/VideoThumbnailOverlay';
 import BackHeader from '../../components/BackHeader';
@@ -159,12 +160,12 @@ export default function VideoPlayer({ navigation, route }) {
           >
             <Text style={styles.title}>{title}</Text>
             {video?.publishedAt ? (
-              <Text style={styles.meta}>Quite Frankly · {relativeTime(video.publishedAt)}</Text>
+              <Text style={styles.meta}>Quite Frankly · {videoStatusLabel(video) ?? relativeTime(video.publishedAt)}</Text>
             ) : null}
 
             <View style={styles.actionsRow}>
               <VideoTypePill
-                type={video?.contentType}
+                type={pillType(video)}
                 style={styles.typePill}
                 textStyle={styles.typePillText}
               />
