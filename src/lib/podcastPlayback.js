@@ -19,6 +19,11 @@ export function skipTarget(position, duration, delta) {
   return duration > 0 ? Math.min(target, duration) : target;
 }
 
+// The native player stays at the end after an episode finishes; play() there does nothing until it is rewound.
+export function isAtEnd(position, duration) {
+  return duration > 0 && duration - position < 1;
+}
+
 // Returns the new { guid: seconds } map, or the same object when there is nothing to change.
 export function rememberPosition(positions, guid, position, duration) {
   const finished = duration > 0 && duration - position < FINISHED_WITHIN_SECONDS;

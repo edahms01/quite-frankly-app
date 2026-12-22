@@ -7,7 +7,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { lockScreenMetadata } from '../lib/lockScreenArtwork';
 import { upgradeToHttps } from '../lib/mediaUrl';
-import { nextSpeed, parsePositions, parseSpeed, rememberPosition, skipTarget } from '../lib/podcastPlayback';
+import { isAtEnd, nextSpeed, parsePositions, parseSpeed, rememberPosition, skipTarget } from '../lib/podcastPlayback';
 import { loadLockScreenArtwork } from '../lib/lockScreenArtworkNative';
 
 const SPEED_KEY = 'qf_podcast_speed';
@@ -116,6 +116,7 @@ export function AudioPlayerProvider({ children }) {
       if (!episode?.audioUrl) return;
       setActiveSource('podcast');
       if (currentTrack?.guid === episode.guid) {
+        if (isAtEnd(player.currentTime, player.duration)) player.seekTo(0);
         player.play();
         return;
       }
