@@ -37,7 +37,23 @@ export function linkInjection(detail) {
   return `window.dispatchEvent(new CustomEvent('qf-link',{detail:${json}}));true;`;
 }
 
-/** A message from the page: parsed only when it comes from the chat origin and is one of the three fixed types. */
+/**
+ * Injected after load so the app's back arrow can sit on the page's own header (one header, not two). Styles are set on the elements:
+ * the site's security policy blocks an injected <style>. The face icon is hidden only where the title would run into the header buttons.
+ */
+export const HEADER_MERGE_SCRIPT = `
+  var header = document.querySelector('.af-header');
+  if (header) {
+    header.style.paddingLeft = '44px';
+    header.style.columnGap = '8px';
+    var logo = header.querySelector('.af-logo'), word = header.querySelector('.af-wordmark'), right = header.querySelector('.af-headright');
+    if (logo && word && right && word.getBoundingClientRect().left + word.scrollWidth > right.getBoundingClientRect().left) logo.style.display = 'none';
+  }
+  window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'header', merged: !!header }));
+  true;
+`;
+
+/** A message from the page: parsed only when it comes from the chat origin and is one of the fixed types. */
 export function parsePageMessage(data, fromUrl, origin) {
   if (!isOrigin(fromUrl, origin) || typeof data !== 'string' || data.length > 200) return null;
   let m;
@@ -45,5 +61,6 @@ export function parsePageMessage(data, fromUrl, origin) {
   if (!m || typeof m !== 'object') return null;
   if (m.type === 'ready') return { type: 'ready', signedIn: m.signedIn === true };
   if (m.type === 'deleted' || m.type === 'signedOut') return { type: m.type };
+  if (m.type === 'header') return { type: 'header', merged: m.merged === true };
   return null;
 }
