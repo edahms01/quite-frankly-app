@@ -80,7 +80,7 @@ export default function AskFrankie({ navigation }) {
 
   return (
     <View style={styles.container}>
-      <BackHeader title="AskFrankie AI" navigation={navigation} hideAvatar />
+      <BackHeader title="AskFrankie" navigation={navigation} hideAvatar />
       <View ref={wrapRef} collapsable={false} style={[styles.webviewWrap, { paddingBottom: keyboardPad }]}>
         {!isConnected ? (
           <ErrorState message="You're offline -- connect and try again." onRetry={retry} />

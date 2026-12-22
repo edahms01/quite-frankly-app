@@ -44,7 +44,7 @@ const DESTINATIONS = [
   { label: 'Read', Icon: BookOpen, route: 'Writing' },
   { label: 'Shop', Icon: ShoppingBag, route: 'Shop' },
   { label: 'Connect', Icon: MessageSquare, route: 'Community' },
-  { label: 'Ask', Icon: Bot, route: 'AskFrankie', enabledBy: 'askfrankie_enabled', subtext: 'Coming Soon', hideWhenOffOnAndroid: true },   // the page itself stays "AskFrankie AI"
+  { label: 'Ask', Icon: Bot, route: 'AskFrankie', enabledBy: 'askfrankie_enabled', subtext: 'Coming Soon', hideWhenOffOnAndroid: true },   // the header over the page reads "AskFrankie"
   { label: 'Jam', Icon: Music2, route: 'Music' },
   { label: 'Play', Icon: Gamepad2, route: 'Games' },
   { label: 'Call', Icon: Phone, route: 'PhoneLines' },

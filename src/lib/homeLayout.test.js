@@ -60,7 +60,7 @@ test('the visible screen titles', () => {
   assert.equal(title('games/Games.js'), 'Play');
   assert.equal(title('home/PhoneLines.js'), 'Call');
   assert.equal(title('home/Calendar.js'), 'Schedule');
-  assert.equal(title('home/AskFrankie.js'), 'AskFrankie AI');   // the page keeps its name
+  assert.equal(title('home/AskFrankie.js'), 'AskFrankie');
 });
 
 test('Community > Follow Frank: Substack is the first of 6 cards', () => {
