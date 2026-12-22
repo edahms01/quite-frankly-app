@@ -23,14 +23,6 @@ const DEFAULT_LIMIT = 15;
 const MIN_LIMIT = 1;
 const MAX_LIMIT = 20;
 
-// Substack pieces Frank also posted to quitefrankly.tv; the app shows them in
-// the Substack tab only. Filtered on read because poll-blog.js would re-add a
-// deleted row.
-const SUBSTACK_ONLY_URLS = new Set([
-  'https://www.quitefrankly.tv/quite-frankly-originals/world-war-truth',
-  'https://www.quitefrankly.tv/quite-frankly-originals/a-dawning-light',
-]);
-
 // Server-side clamp: omitted/non-numeric -> the default; a numeric value
 // outside [1, 20] is clamped to the nearest bound, not rejected.
 export function clampLimit(raw) {
@@ -85,10 +77,7 @@ export async function listBlogPosts({ cursor, limit, getRowsFn = getRows } = {})
   const clampedLimit = clampLimit(limit);
   const rows = await getRowsFn(BLOG_POSTS_TAB, 'A:H');
   const dataRows = rows.slice(1); // row 1 is the header; getRows does no header handling itself (sheets.js convention)
-  const sorted = dataRows
-    .map(rowToPost)
-    .filter((post) => !SUBSTACK_ONLY_URLS.has(post.url))
-    .sort(compareDesc);
+  const sorted = dataRows.map(rowToPost).sort(compareDesc);
 
   const cursorPair = parseCursor(cursor);
   // Strictly AFTER the cursor pair in the sorted (descending) order -- not
